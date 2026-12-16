@@ -1,0 +1,50 @@
+# GSEER Dataset — authorized web-fingerprint targets.
+#
+# OWNER-CURATED LIST: every entry carries its authorization basis. The
+# web-fingerprint probe source (entitlement: kind probe, class A,
+# internal-only) performs ONE rate-limited GET per target per run with an
+# honest user agent, retains the raw response as evidence, and emits an
+# observation only for a CONFIRMED application fingerprint (multi-app rule
+# engine: WordPress, Joomla, Drupal, Next.js, Squarespace; probable-only
+# signals stay in diagnostics).
+#
+# Additions to this list are an owner decision (the entitlement registry
+# carries no URLs by design; this file is the consent artifact).
+#
+# ── SCHEMA ─────────────────────────────────────────────────────────────
+# [[target]]
+# host = "example.org"            # the observed asset (normalized domain)
+# url  = "https://example.org/"   # the exact probe URL (scheme matters)
+# authorization = "<one line: WHO authorized / WHAT basis>"
+#
+# ── VALID AUTHORIZATION BASES (use one, be specific) ───────────────────
+#  1. own-infrastructure   : "our own server (owner of example.org)"
+#  2. written-permission   : "written permission from ops@example.org, 2026-12-01, ref #123"
+#  3. operator-approved-public-showcase : "public WordPress showcase explicitly inviting observation"
+#  4. reserved-documentation : "RFC 2606/6761 reserved domain used as control"
+# NOT acceptable: "it's public anyway", scanning third-party sites without
+# a basis, or mass lists of domains you do not control or have permission
+# for. One GET per target per run — the run is honest, the list must be too.
+#
+# ── SCALING TO THOUSANDS OF TARGETS ────────────────────────────────────
+# Prepare a plain text list of authorized domains (one per line) plus one
+# shared authorization note, then generate entries with the helper:
+#
+#   python3 scripts/gen-targets.py targets.txt \
+#       --authorization "own-infrastructure: internal lab fleet (owner)" \
+#       >> config/fingerprint-targets.toml
+#
+# Each target is probed once per run (rate-limited); 10,000 targets at the
+# default interval ≈ a few minutes per run.
+
+[[target]]
+host = "ma.tt"
+url = "https://ma.tt/"
+authorization = "public WordPress showcase (Matt Mullenweg's personal site); operator-approved observation target, audit Phase 1 live case"
+
+[[target]]
+host = "example.com"
+url = "https://example.com/"
+authorization = "IANA reserved documentation domain (RFC 2606); control target — expected to carry no CMS fingerprint"
+
+# ── add new authorized targets below ──────────────────────────────────

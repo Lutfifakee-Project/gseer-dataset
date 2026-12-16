@@ -1,0 +1,129 @@
+# dataset-update.yml — the dataset's heartbeat: build the FULL dataset from
+# real public sources on a schedule and publish it as a GitHub release, so
+# every gseer user can stay fresh with one command:
+#
+#     gseer setup --pack https://github.com/Lutfifakee-Project/gseer-dataset/releases/latest/download/pack.tar.gz
+#     gseer update
+#
+# HONEST LIMITS (documented, not oversold):
+# - This is NEAR real-time (a fresh dataset every ~6 hours), not real-time
+#   streaming. GitHub scheduled workflows are started on best effort and can
+#   be delayed under load; the cron minimum is 5 minutes. 6 h is the cadence
+#   the producer's own sources realistically support.
+# - Scheduled workflows on the default branch are auto-disabled after 60
+#   days without repo activity; the marker commit below keeps the repo
+#   active on every successful run.
+# - The published pack includes the owner-authorized web-fingerprint
+#   records (built with --internal; the target list and authorization bases
+#   are public in config/fingerprint-targets.toml). The provenance and the
+#   pack README carry the license/attribution of every source.
+# - The full pack (up to 1,000,000 majestic-million domains) needs ~16 GB
+#   RAM during apply — ubuntu-latest runners provide it. pack-lite.tar.gz
+#   (top-100k, sources-ci-lite.toml) is the low-bandwidth alternative.
+
+name: Dataset update
+
+on:
+  schedule:
+    - cron: '17 */6 * * *' # every 6 hours at :17 (off-peak minute)
+  workflow_dispatch: {}     # manual trigger for the first run
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dataset-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go (pinned by go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build producer (fail-closed on vet/tests; commit-stamped — an
+          unstamped build refuses to collect)
+        run: |
+          go vet ./...
+          go test ./... -count=1
+          go build -ldflags "-X main.version=$(git describe --tags --always) -X main.commit=$(git rev-parse --short HEAD)" \
+            -o /usr/local/bin/gseer-dataset ./cmd/gseer-dataset
+
+      - name: Stamp
+        id: stamp
+        run: echo "stamp=$(date -u +%Y%m%dT%H%M%S)" >> "$GITHUB_OUTPUT"
+
+      - name: Build FULL pack (all enabled sources; majestic-million uncapped)
+        run: |
+          gseer-dataset build \
+            --config config/sources.toml \
+            --work "$RUNNER_TEMP/work" \
+            --out "$RUNNER_TEMP/pack" \
+            --archive "$RUNNER_TEMP/pack.tar.gz" \
+            --internal \
+            --dataset-version "auto-${{ steps.stamp.outputs.stamp }}" \
+            > "$RUNNER_TEMP/build-full.json"
+          jq -e '.verified == true and .assets > 0' "$RUNNER_TEMP/build-full.json"
+
+      - name: Build LITE pack (majestic-million capped to the top-100k)
+        run: |
+          gseer-dataset build \
+            --config config/sources-ci-lite.toml \
+            --work "$RUNNER_TEMP/work-lite" \
+            --out "$RUNNER_TEMP/pack-lite" \
+            --archive "$RUNNER_TEMP/pack-lite.tar.gz" \
+            --internal \
+            --dataset-version "auto-${{ steps.stamp.outputs.stamp }}" \
+            > "$RUNNER_TEMP/build-lite.json"
+          jq -e '.verified == true and .assets > 0' "$RUNNER_TEMP/build-lite.json"
+
+      - name: Publish dataset release (create-only, timestamped tag)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAMP: ${{ steps.stamp.outputs.stamp }}
+        run: |
+          set -euo pipefail
+          assets="$(jq -r .assets "$RUNNER_TEMP/build-full.json")"
+          lite="$(jq -r .assets "$RUNNER_TEMP/build-lite.json")"
+          notes="$(printf 'Dataset auto-build %s (UTC).\n\n- pack.tar.gz — FULL dataset: %s assets (majestic-million up to 1M domains + owner-authorized fingerprint records)\n- pack-lite.tar.gz — LITE dataset: %s assets (majestic-million top-100k)\n\nInstall/update:\n\n    gseer setup --pack https://github.com/%s/releases/latest/download/pack.tar.gz\n    gseer update\n\nA pack is never published unless the producer itself verified it (verified=true). Older dataset releases are pruned automatically (the 30 newest are kept).' "$STAMP" "$assets" "$lite" "$GITHUB_REPOSITORY")"
+          gh release create "dataset-$STAMP" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Dataset $STAMP" \
+            --notes "$notes" \
+            "$RUNNER_TEMP/pack.tar.gz" "$RUNNER_TEMP/pack-lite.tar.gz"
+
+      - name: Prune old dataset releases (keep the 30 newest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          old_tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name | startswith("dataset-")) | .tag_name' \
+            | tail -n +31 || true)"
+          for tag in $old_tags; do
+            echo "pruning $tag"
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          done
+
+      - name: Marker commit (keeps scheduled runs alive past the 60-day inactivity rule)
+        env:
+          STAMP: ${{ steps.stamp.outputs.stamp }}
+        run: |
+          set -euo pipefail
+          jq -n --arg stamp "$STAMP" \
+            --slurpfile b "$RUNNER_TEMP/build-full.json" \
+            '{stamp: $stamp, dataset_version: $b[0].dataset_version,
+              assets: $b[0].assets, observations: $b[0].observations}' \
+            > last-run.json
+          git config user.name "gseer-bot"
+          git config user.email "gseer-bot@users.noreply.github.com"
+          git add last-run.json
+          git commit -m "dataset auto-run $STAMP [skip ci]"
+          git push

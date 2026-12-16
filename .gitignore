@@ -1,0 +1,11 @@
+# Runtime artifacts (anchored to the tree root — the source directories
+# internal/pack, internal/snapshot and cmd/gseer-dataset must NEVER be
+# ignored; the unanchored patterns of the previous .gitignore silently
+# excluded them from git add).
+/work/
+/staging/
+/snapshot/
+/pack*
+*.tar.gz
+/gseer-dataset
+/coverage.out

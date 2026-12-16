@@ -1,0 +1,103 @@
+# GSEER Dataset — collector configuration (config/sources.toml).
+#
+# CI lite build: identical to sources.toml but majestic-million capped
+# to the top-100k (low-bandwidth pack-lite.tar.gz release asset).
+# The entitlement registry (internal/entitlement) is the single source of
+# truth for which sources MAY be collected; this file decides which sources
+# ARE collected and their per-run settings. Unknown source names are refused
+# (fail-closed). Disabled sources are skipped — honestly absent, never
+# fabricated.
+#
+# Data sources are all public, attributed and redistribution-permitted:
+#   IANA registries + root zone: IANA Data Terms of Use
+#   Public Suffix List: MPL-2.0 (canonical origin only — mirrors prohibited)
+#   DB-IP Country Lite: CC BY 4.0 ("Contains data from DB-IP.com")
+#   RIR delegated-extended statistics: RIPE NCC / ARIN / APNIC / LACNIC
+#   iptoasn.com: free with attribution
+#   Majestic Million: free download, attribution required (majestic.com)
+#
+# OPERATOR-SCALE SOURCES: the RIR delegated statistics and the iptoasn
+# mapping produce hundreds of megabytes of observations per run. They are
+# declared in the entitlement registry and fully implemented, but disabled
+# in the acceptance/distribution build so the shipped public pack stays
+# distributable (the v1.0.0/v1.1.0 public packs ship the registry+DNS
+# subset). Enable them for production database builds.
+#
+# The internal-only sources (scan-http, scan-tls, ct-logs) are deliberately
+# NOT listed here: they are withheld from public packs by the OC-1
+# entitlement boundary and need operator-approved scopes/terms first.
+#
+# web-fingerprint is the ONE enabled internal-only probe: one rate-limited
+# GET per target in the owner-curated list (config/fingerprint-targets.toml,
+# one authorization basis per target), honest user agent, raw response
+# retained as evidence. Its records are internal-only by entitlement — the
+# public pack builder withholds them automatically.
+
+[fingerprint]
+targets_path = "config/fingerprint-targets.toml"
+interval_ms = 1000
+max_body_kb = 512
+
+[settings]
+timeout_seconds = 600
+max_response_mb = 2048
+dns_timeout_seconds = 5
+# resolver used for dns-resolution (empty = system resolver)
+dns_resolver = "1.1.1.1:53"
+
+[sources.iana-ipv4-registry]
+enabled = true
+
+[sources.iana-ipv4-special-registry]
+enabled = true
+
+[sources.iana-ipv6-special-registry]
+enabled = true
+
+[sources.iana-service-names-port-numbers]
+enabled = true
+
+[sources.web-fingerprint]
+enabled = true
+
+[sources.iana-root-zone]
+enabled = true
+
+[sources.publicsuffix-list]
+enabled = true
+
+[sources.dns-resolution]
+enabled = true
+
+[sources.dbip-country-lite]
+enabled = true
+
+# Majestic Million top-domain list (global domain coverage, 1M rows):
+# free public CSV download, redistribution with attribution. A full
+# uncapped run needs ~2-3 GB free RAM during apply; on smaller machines
+# cap it with max_rows (the file is rank-ordered → deterministic top-N
+# prefix; the applied cap is recorded in the source's provenance).
+[sources.majestic-million]
+max_rows = 100000
+enabled = true
+
+[sources.ripe-ncc-delegated-extended]
+enabled = false
+
+[sources.arin-delegated-extended]
+enabled = false
+
+[sources.apnic-delegated-extended]
+enabled = false
+
+[sources.lacnic-delegated-extended]
+# unreachable from the acceptance environment at pack build time (2026-12-14)
+enabled = false
+
+[sources.iptoasn-tsv]
+enabled = false
+
+# RIPE RIS route-origin dumps: disabled pending a stable compact dump
+# endpoint (the entitlement entry stays declared; the boundary is unchanged).
+[sources.ripe-ris-route-origins]
+enabled = false
